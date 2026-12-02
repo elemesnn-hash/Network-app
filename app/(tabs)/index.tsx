@@ -1,16 +1,17 @@
 import { router } from 'expo-router';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Platform, ScrollView, Share, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { EventCard } from '@/components/EventCard';
-import { Avatar, Bouncy, C, Card, H1, H2, Muted, ProgressBar, R } from '@/components/ui';
+import { Avatar, Bouncy, Button, C, Card, H1, H2, Muted, ProgressBar, R } from '@/components/ui';
 import { interestById } from '@/lib/data';
 import { levelName } from '@/lib/game';
 import type { TKey } from '@/lib/i18n';
 import { useStore } from '@/lib/store';
+import { siteUrl } from '@/lib/supabase';
 
 export default function Home() {
-  const { t, me, visibleEvents, posts, userById, progress, streak, weekCounts, xpTotal } = useStore();
+  const { t, me, visibleEvents, posts, userById, progress, streak, weekCounts, xpTotal, live } = useStore();
   const insets = useSafeAreaInsets();
   if (!me) return null;
 
@@ -23,6 +24,19 @@ export default function Home() {
   const forYou = upcoming
     .filter((e) => e.source === 'user' && new Date(e.startsAt).getTime() < weekAhead)
     .sort((a, b) => Number(me.interests.includes(b.interestId)) - Number(me.interests.includes(a.interestId)));
+  const link = siteUrl();
+  const share = async () => {
+    const message = `${t('app.tagline')} ${link}`;
+    try {
+      if (Platform.OS === 'web') {
+        const nav = globalThis.navigator as Navigator | undefined;
+        if (nav?.share) return await nav.share({ title: 'Connect', text: t('app.tagline'), url: link });
+        await nav?.clipboard?.writeText(link);
+        return;
+      }
+      await Share.share({ message });
+    } catch {}
+  };
   const week = Object.entries(weekCounts).sort((a, b) => b[1] - a[1])[0];
 
   return (
@@ -86,6 +100,15 @@ export default function Home() {
         </>
       )}
 
+      {live && !!link && (
+        <Card style={{ marginHorizontal: 20, marginTop: 14, backgroundColor: C.primarySoft }}>
+          <H2>{t('home.invite')}</H2>
+          <Muted style={{ marginTop: 4 }}>{t('home.inviteHint')}</Muted>
+          <Text selectable style={styles.link}>{link}</Text>
+          <Button title={`📤 ${t('home.share')}`} onPress={share} style={{ marginTop: 10 }} />
+        </Card>
+      )}
+
       <View style={styles.section}>
         <H2>{t('home.forYou', { city: me.city })}</H2>
       </View>
@@ -93,11 +116,19 @@ export default function Home() {
         {forYou.map((e) => (
           <EventCard key={e.id} event={e} />
         ))}
+        {forYou.length === 0 && (
+          <Bouncy onPress={() => router.push('/create')} style={styles.empty}>
+            <Text style={{ fontSize: 40 }}>🌱</Text>
+            <Muted style={{ textAlign: 'center', marginTop: 6 }}>{t('home.emptyCity', { city: me.city })}</Muted>
+          </Bouncy>
+        )}
       </View>
 
-      <View style={styles.section}>
-        <H2>{t('home.friends')}</H2>
-      </View>
+      {posts.length > 0 && (
+        <View style={styles.section}>
+          <H2>{t('home.friends')}</H2>
+        </View>
+      )}
       {posts.map((p) => {
         const u = userById(p.authorId);
         if (!u) return null;
@@ -137,6 +168,8 @@ const styles = StyleSheet.create({
   streakBig: { color: '#fff', fontSize: 20, fontWeight: '800' },
   streakSmall: { color: '#D9D4F0', fontSize: 13, marginTop: 4 },
   section: { paddingHorizontal: 20, marginTop: 18, marginBottom: 12 },
+  link: { marginTop: 8, fontWeight: '800', color: C.primary, fontSize: 15 },
+  empty: { alignItems: 'center', padding: 24, borderRadius: R.lg, borderWidth: 2, borderStyle: 'dashed', borderColor: C.line },
   postHead: { flexDirection: 'row', alignItems: 'center', padding: 12, gap: 10 },
   postName: { fontWeight: '800', color: C.ink, fontSize: 15 },
   postImg: { height: 220, alignItems: 'center', justifyContent: 'center' },

@@ -37,7 +37,8 @@ export default function Create() {
     setCapacity(interestById(id).maxAttendees);
   };
 
-  const publish = () => {
+  const [busy, setBusy] = useState(false);
+  const publish = async () => {
     if (!title.trim() || !venue.trim()) {
       setError(t('create.missing'));
       return;
@@ -46,7 +47,9 @@ export default function Create() {
     d.setDate(d.getDate() + day);
     const [hh, mm] = time.split(':').map(Number);
     d.setHours(hh, mm, 0, 0);
-    const id = createEvent({
+    if (d.getTime() < Date.now()) d.setDate(d.getDate() + 1);
+    setBusy(true);
+    const id = await createEvent({
       title: title.trim(),
       interestId,
       venue: venue.trim(),
@@ -56,6 +59,8 @@ export default function Create() {
       visibility,
       groupIds: visibility === 'group' ? groupIds : undefined,
     });
+    setBusy(false);
+    if (!id) return;
     setTitle('');
     setVenue('');
     setError('');
@@ -139,7 +144,7 @@ export default function Create() {
       )}
 
       {!!error && <Text style={styles.error}>{error}</Text>}
-      <Button title={t('create.publish')} onPress={publish} style={{ marginTop: 20 }} testID="publish" />
+      <Button title={busy ? '…' : t('create.publish')} onPress={publish} disabled={busy} style={{ marginTop: 20 }} testID="publish" />
     </ScrollView>
   );
 }

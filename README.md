@@ -15,7 +15,9 @@ Built with Expo (React Native) for iPhone, Android and web.
 - **Gamification:** XP, levels, weekly streaks, badges, weekly leaderboard.
 - **Profiles:** stats, level, badges, interests, photos, follow button.
 
-Demo mode keeps everything on the device and fills the chosen city with sample people and events, so the app looks alive anywhere. The Supabase backend is designed (see `supabase/migrations`) but not connected yet.
+**Two modes:**
+- **Live** (when built with `EXPO_PUBLIC_SUPABASE_URL` and `EXPO_PUBLIC_SUPABASE_ANON_KEY`): real accounts with email and password, and a shared Supabase database, so people in the same city see each other's events.
+- **Demo** (no keys): everything stays on the device and the chosen city is filled with sample people and events.
 
 ## Project layout
 
@@ -27,7 +29,8 @@ Demo mode keeps everything on the device and fills the chosen city with sample p
 | `lib/rsvp.ts` | One-tap join, waitlist and promotion |
 | `lib/game.ts` | XP, levels, streaks and badges |
 | `lib/autoEvents.ts` | Venue ranking and the auto-event planner |
-| `lib/store.tsx` | App state (demo data, saved on the device) |
+| `lib/store.tsx` | App state for both modes |
+| `lib/remote.ts`, `lib/supabase.ts` | Reading and writing Supabase |
 | `supabase/migrations/` | Database schema, access rules and join/leave functions |
 | `tests/` | Unit tests for the core logic |
 
@@ -41,8 +44,18 @@ npm test           # unit tests
 npm run typecheck
 ```
 
+## Set up the backend (once)
+
+1. Create a Supabase project. Under Authentication → Sign In / Providers → Email, turn off "Confirm email" so people can sign up instantly.
+2. Open the SQL editor, paste `supabase/migrations/20261202000000_initial_schema.sql` and run it.
+3. In GitHub → Settings → Secrets and variables → Actions → Variables, add `SUPABASE_URL` and `SUPABASE_ANON_KEY`.
+
+## Website
+
+Every push to `main` builds the web app and publishes it to GitHub Pages (`.github/workflows/deploy-web.yml`): https://elemesnn-hash.github.io/Network-app/
+
 ## Next steps
 
-1. Connect Supabase: auth (phone, Apple, Google), then move the store's actions onto the schema.
-2. Google Places for real venues, and a nightly Edge Function that runs `planCity` for every city.
-3. Push notifications, event photo albums, organisation pages, report and block.
+1. Google Places for real venues, and a nightly Edge Function that runs `planCity` for every city (auto-events are demo-only for now).
+2. Phone, Apple and Google sign-in; push notifications; event photo albums; organisation pages; report and block screens.
+3. App Store and Play Store builds with EAS.

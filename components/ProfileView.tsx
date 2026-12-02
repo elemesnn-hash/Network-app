@@ -3,31 +3,30 @@ import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { interestById, languageLabel } from '@/lib/data';
-import { ALL_BADGES, levelFromXp, levelName, levelProgress } from '@/lib/game';
+import { ALL_BADGES, levelName, levelProgress } from '@/lib/game';
 import { APP_LANGUAGES, type TKey } from '@/lib/i18n';
 import { ME_ID, useStore } from '@/lib/store';
 import type { User } from '@/lib/types';
 import { Avatar, Bouncy, Button, C, Card, Chip, H2, Muted, ProgressBar, R } from './ui';
 
-/** Stable pseudo-random number for demo stats of seeded people. */
-const seed = (s: string, mod: number) => [...s].reduce((a, c) => (a * 31 + c.charCodeAt(0)) % 9973, 7) % mod;
-
 export function ProfileView({ user, inTab }: { user: User; inTab?: boolean }) {
   const store = useStore();
-  const { t, rsvps, posts, following, followers, toggleFollow, attended, badges, xpTotal, users, setLanguage, lang, reset } = store;
+  const { t, posts, following, toggleFollow, users, setLanguage, lang, reset, statsFor, live } = store;
   const insets = useSafeAreaInsets();
   const isMe = user.id === ME_ID;
 
-  const xp = isMe ? xpTotal : 150 + seed(user.id, 1400);
-  const p = isMe ? store.progress : levelProgress(xp);
-  const eventsCount = isMe ? attended.length : rsvps.filter((r) => r.userId === user.id).length + seed(user.id, 30);
-  const followerCount = isMe ? followers.length : 20 + seed(user.username, 400) + (following.includes(user.id) ? 1 : 0);
-  const followingCount = isMe ? following.length : 15 + seed(user.name, 200);
-  const earned = isMe ? badges : ALL_BADGES.filter((_, i) => seed(user.id + i, 3) === 0).map((b) => b.id);
+  const st = statsFor(user.id);
+  const xp = st.xp;
+  const p = levelProgress(xp);
+  const eventsCount = st.events;
+  const followerCount = st.followers;
+  const followingCount = st.following;
+  const earned = st.badges;
   const photos = posts.filter((x) => x.authorId === user.id);
 
   const leaderboard = isMe
-    ? [...users.filter((u) => !u.isOrg).map((u) => ({ u, xp: 20 + seed(u.id + 'week', 260) })), { u: user, xp: Math.min(xpTotal, 400) }]
+    ? [...users.filter((u) => !u.isOrg && (!live || following.includes(u.id))), user]
+        .map((u) => ({ u, xp: statsFor(u.id).weekXp }))
         .sort((a, b) => b.xp - a.xp)
         .slice(0, 5)
     : [];
@@ -70,7 +69,7 @@ export function ProfileView({ user, inTab }: { user: User; inTab?: boolean }) {
       )}
 
       <Card style={{ marginTop: 18 }}>
-        <Text style={styles.level}>⚡ {t('profile.level', { n: levelFromXp(xp), name: t(`level.${levelName(p.level)}` as TKey) })}</Text>
+        <Text style={styles.level}>⚡ {t('profile.level', { n: p.level, name: t(`level.${levelName(p.level)}` as TKey) })}</Text>
         <View style={{ marginVertical: 8 }}>
           <ProgressBar ratio={p.ratio} color={C.sun} />
         </View>
@@ -142,7 +141,7 @@ export function ProfileView({ user, inTab }: { user: User; inTab?: boolean }) {
             ))}
           </View>
           <Bouncy onPress={reset} style={{ marginTop: 18 }}>
-            <Text style={{ color: C.hot, fontWeight: '800' }}>↺ {t('profile.reset')}</Text>
+            <Text style={{ color: C.hot, fontWeight: '800' }}>{live ? `👋 ${t('profile.signOut')}` : `↺ ${t('profile.reset')}`}</Text>
           </Bouncy>
         </>
       )}

@@ -10,7 +10,7 @@ import { ME_ID, useStore } from '@/lib/store';
 
 export default function EventDetail() {
   const { id } = useLocalSearchParams<{ id: string }>();
-  const { t, lang, events, rsvps, userById, myRsvp, checkIn, following, toggleFollow, attended } = useStore();
+  const { t, lang, events, rsvps, userById, myRsvp, checkIn, following, toggleFollow, attended, canCheckIn } = useStore();
   const event = events.find((e) => e.id === id);
   if (!event) return <Muted style={{ padding: 20 }}>🤷</Muted>;
 
@@ -66,6 +66,8 @@ export default function EventDetail() {
         {mine?.status === 'going' &&
           (mine.checkedIn ? (
             <Text style={[styles.checked]}>{t('event.checkedIn')}</Text>
+          ) : !canCheckIn(event) ? (
+            <Muted style={{ textAlign: 'center', marginTop: 12 }}>⏰ {t('event.checkInSoon')}</Muted>
           ) : (
             <Button title={t('event.checkIn', { xp: XP.attend + (firstTime ? XP.firstTimeActivity : 0) })} kind="hot" onPress={() => checkIn(event.id)} style={{ marginTop: 10 }} testID="check-in" />
           ))}

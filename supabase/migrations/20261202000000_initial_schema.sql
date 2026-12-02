@@ -1,307 +1,237 @@
--- Connect: initial schema (see the product spec, "Data model").
--- The app currently runs in demo mode with local data; this schema is what the Supabase backend will use.
+-- Connect: database schema for Supabase.
+-- Run once in the Supabase SQL editor (or with `supabase db push`).
+-- Everything the app writes that affects fairness (RSVPs, XP, check-ins) goes through
+-- security-definer functions, so nobody can skip the queue or give themselves XP.
 
-create extension if not exists postgis;
-
--- ---------- Reference data ----------
-create table cities (
-  id bigint generated always as identity primary key,
-  name text not null,
-  country text not null,
-  location geography(point) not null,
-  timezone text not null,
-  unique (name, country)
-);
-
-create table interests (
-  id text primary key,                -- 'running', 'padel', ...
-  emoji text not null,
-  min_attendees int not null check (min_attendees > 0),
-  max_attendees int not null check (max_attendees >= min_attendees),
-  default_duration_min int not null default 90,
-  place_type text not null            -- Google Places type used for auto-event venues
-);
-
--- ---------- People ----------
-create table profiles (
+-- ---------- Profiles ----------
+create table public.profiles (
   id uuid primary key references auth.users on delete cascade,
   username text unique not null check (username ~ '^[a-z0-9._]{3,30}$'),
-  display_name text not null,
-  avatar_url text,
-  avatar_emoji text,
-  bio text not null default '',
-  city_id bigint references cities,
-  home_location geography(point),
+  name text not null check (char_length(name) between 1 and 60),
+  emoji text not null default '🙂',
+  color text not null default '#E0C3FC',
+  bio text not null default '' check (char_length(bio) <= 300),
+  city text not null check (char_length(city) between 2 and 80),
   languages text[] not null default '{}',
+  interests text[] not null default '{}',
   app_language text not null default 'en' check (app_language in ('en', 'ru', 'kk')),
-  xp int not null default 0,
-  level int not null default 1,
   verified boolean not null default false,
-  is_private boolean not null default false,
+  is_org boolean not null default false,
   who_can_invite text not null default 'everyone' check (who_can_invite in ('everyone', 'following', 'nobody')),
-  who_can_message text not null default 'following' check (who_can_message in ('everyone', 'following', 'nobody')),
   created_at timestamptz not null default now()
 );
+create index profiles_city on public.profiles (lower(city));
 
-create table user_interests (
-  user_id uuid references profiles on delete cascade,
-  interest_id text references interests,
-  skill_level smallint check (skill_level between 1 and 5),
-  notify boolean not null default true, -- "follow this interest" for auto-event alerts
-  primary key (user_id, interest_id)
-);
-
-create table follows (
-  follower_id uuid references profiles on delete cascade,
-  followee_id uuid references profiles on delete cascade,
-  status text not null default 'accepted' check (status in ('pending', 'accepted')),
+-- ---------- Social graph ----------
+create table public.follows (
+  follower_id uuid references public.profiles on delete cascade,
+  followee_id uuid references public.profiles on delete cascade,
   met_at_event_id uuid,
   created_at timestamptz not null default now(),
   primary key (follower_id, followee_id),
   check (follower_id <> followee_id)
 );
 
-create table blocks (
-  blocker_id uuid references profiles on delete cascade,
-  blocked_id uuid references profiles on delete cascade,
+create table public.blocks (
+  blocker_id uuid references public.profiles on delete cascade,
+  blocked_id uuid references public.profiles on delete cascade,
   created_at timestamptz not null default now(),
   primary key (blocker_id, blocked_id)
 );
 
--- ---------- Organisations ----------
-create table organisations (
+-- ---------- Events ----------
+create table public.events (
   id uuid primary key default gen_random_uuid(),
-  slug text unique not null,
-  name text not null,
-  logo_url text,
-  type text not null check (type in ('company', 'university', 'club', 'other')),
-  email_domain text,                  -- members verify with an email on this domain
-  verified boolean not null default false,
-  created_at timestamptz not null default now()
-);
-
-create table org_members (
-  org_id uuid references organisations on delete cascade,
-  user_id uuid references profiles on delete cascade,
-  role text not null default 'member' check (role in ('admin', 'member')),
-  verified_member boolean not null default false,
-  primary key (org_id, user_id)
-);
-
--- ---------- Custom groups (audiences for events) ----------
-create table groups (
-  id uuid primary key default gen_random_uuid(),
-  owner_id uuid not null references profiles on delete cascade,
-  name text not null
-);
-
-create table group_members (
-  group_id uuid references groups on delete cascade,
-  user_id uuid references profiles on delete cascade,
-  primary key (group_id, user_id)
-);
-
--- ---------- Venues and events ----------
-create table venues (
-  id uuid primary key default gen_random_uuid(),
-  provider text not null check (provider in ('google', 'foursquare', 'manual')),
-  provider_place_id text,
-  name text not null,
-  location geography(point) not null,
-  address text,
-  rating numeric(2, 1),
-  review_count int not null default 0,
-  price_level smallint,
-  opening_hours jsonb,
-  is_public_place boolean not null default true,
-  avg_event_rating numeric(3, 2),
-  event_ratings int not null default 0,
-  refreshed_at timestamptz not null default now(),
-  unique (provider, provider_place_id)
-);
-
-create table events (
-  id uuid primary key default gen_random_uuid(),
-  title text not null,
-  description text,
-  interest_id text not null references interests,
-  host_user_id uuid references profiles,
-  org_id uuid references organisations,
-  venue_id uuid references venues,
-  venue_text text,
-  city_id bigint not null references cities,
+  title text not null check (char_length(title) between 1 and 100),
+  description text check (char_length(description) <= 1000),
+  interest_id text not null,
+  host_id uuid references public.profiles on delete cascade,
+  venue text not null check (char_length(venue) between 1 and 200),
+  city text not null,
   starts_at timestamptz not null,
-  ends_at timestamptz not null,
-  capacity int not null check (capacity > 0),
-  min_attendees int not null default 1,
+  duration_min int not null default 90 check (duration_min between 15 and 1440),
+  capacity int not null check (capacity between 2 and 500),
+  min_attendees int not null default 2,
   language text not null,
-  visibility text not null default 'public' check (visibility in ('public', 'connections', 'group', 'org_members')),
-  group_id uuid references groups,
+  visibility text not null default 'public' check (visibility in ('public', 'connections', 'group')),
+  group_ids uuid[],
   source text not null default 'user' check (source in ('user', 'auto')),
-  status text not null default 'scheduled' check (status in ('scheduled', 'cancelled', 'done')),
-  created_at timestamptz not null default now(),
-  check (ends_at > starts_at)
-);
-create index events_city_time on events (city_id, starts_at) where status = 'scheduled';
-create index events_interest_time on events (interest_id, starts_at);
-
-alter table follows add constraint follows_met_at_fk foreign key (met_at_event_id) references events on delete set null;
-
-create table rsvps (
-  event_id uuid references events on delete cascade,
-  user_id uuid references profiles on delete cascade,
-  status text not null check (status in ('going', 'waitlist', 'attended', 'no_show')),
-  joined_at timestamptz not null default now(),
-  checked_in_at timestamptz,
-  primary key (event_id, user_id)
-);
-create index rsvps_waitlist on rsvps (event_id, joined_at) where status = 'waitlist';
-
-create table invites (
-  id uuid primary key default gen_random_uuid(),
-  event_id uuid not null references events on delete cascade,
-  from_user_id uuid not null references profiles on delete cascade,
-  to_user_id uuid references profiles on delete cascade,
-  to_group_id uuid references groups on delete cascade,
-  status text not null default 'sent' check (status in ('sent', 'accepted', 'declined')),
-  created_at timestamptz not null default now(),
-  check ((to_user_id is null) <> (to_group_id is null))
-);
-
--- Demand signals for the auto-event planner
-create table interest_signals (
-  id bigint generated always as identity primary key,
-  user_id uuid not null references profiles on delete cascade,
-  interest_id text not null references interests,
-  city_id bigint not null references cities,
-  type text not null check (type in ('availability', 'would_join_if')),
-  weekday smallint check (weekday between 0 and 6),
-  hour smallint check (hour between 0 and 23),
+  status text not null default 'scheduled' check (status in ('scheduled', 'cancelled')),
   created_at timestamptz not null default now()
+);
+create index events_city_time on public.events (lower(city), starts_at) where status = 'scheduled';
+
+alter table public.follows add constraint follows_met_at_fk
+  foreign key (met_at_event_id) references public.events on delete set null;
+
+create table public.rsvps (
+  event_id uuid references public.events on delete cascade,
+  user_id uuid references public.profiles on delete cascade,
+  status text not null check (status in ('going', 'waitlist')),
+  joined_at timestamptz not null default clock_timestamp(),
+  checked_in boolean not null default false,
+  primary key (event_id, user_id)
 );
 
 -- ---------- Content ----------
-create table posts (
+create table public.posts (
   id uuid primary key default gen_random_uuid(),
-  author_id uuid not null references profiles on delete cascade,
-  event_id uuid references events on delete set null,
-  caption text not null default '',
-  media jsonb not null default '[]',
-  type text not null default 'photo' check (type in ('photo', 'story')),
-  expires_at timestamptz,             -- stories: created_at + 24h
+  author_id uuid not null references public.profiles on delete cascade,
+  event_id uuid references public.events on delete set null,
+  caption text not null default '' check (char_length(caption) <= 1000),
+  emoji text not null default '📸',
+  color text not null default '#FFD6A5',
   created_at timestamptz not null default now()
 );
 
-create table post_tags (
-  post_id uuid references posts on delete cascade,
-  tagged_user_id uuid references profiles on delete cascade,
-  primary key (post_id, tagged_user_id)
-);
-
 -- ---------- Gamification ----------
-create table badges (
-  id text primary key,
-  emoji text not null,
-  rule jsonb not null
-);
-
-create table user_badges (
-  user_id uuid references profiles on delete cascade,
-  badge_id text references badges,
-  earned_at timestamptz not null default now(),
-  primary key (user_id, badge_id)
-);
-
-create table xp_events (
+create table public.xp_events (
   id bigint generated always as identity primary key,
-  user_id uuid not null references profiles on delete cascade,
+  user_id uuid not null references public.profiles on delete cascade,
   amount int not null,
   reason text not null,
   ref_id uuid,
   created_at timestamptz not null default now()
 );
+create index xp_events_user on public.xp_events (user_id, created_at);
 
 -- ---------- Safety ----------
-create table reviews (
+create table public.reports (
   id uuid primary key default gen_random_uuid(),
-  event_id uuid not null references events on delete cascade,
-  reviewer_id uuid not null references profiles on delete cascade,
-  rating smallint not null check (rating between 1 and 5),
-  comment text,
-  flagged_user_id uuid references profiles,
-  created_at timestamptz not null default now(),
-  unique (event_id, reviewer_id)
-);
-
-create table reports (
-  id uuid primary key default gen_random_uuid(),
-  reporter_id uuid not null references profiles on delete cascade,
+  reporter_id uuid not null references public.profiles on delete cascade default auth.uid(),
   target_type text not null check (target_type in ('user', 'event', 'post')),
   target_id uuid not null,
-  reason text not null,
-  status text not null default 'open' check (status in ('open', 'reviewed', 'actioned')),
+  reason text not null check (char_length(reason) <= 500),
   created_at timestamptz not null default now()
 );
 
--- ---------- Row-level security ----------
-alter table profiles enable row level security;
-alter table follows enable row level security;
-alter table events enable row level security;
-alter table rsvps enable row level security;
-alter table posts enable row level security;
-
-create policy "profiles are readable" on profiles for select using (true);
-create policy "edit own profile" on profiles for update using (auth.uid() = id);
-
-create policy "see own follows" on follows for select using (auth.uid() in (follower_id, followee_id) or status = 'accepted');
-create policy "follow as yourself" on follows for insert with check (auth.uid() = follower_id);
-create policy "unfollow as yourself" on follows for delete using (auth.uid() = follower_id);
-
--- Who can see an event: public, or you follow the host (connections), or you are in its group or organisation.
-create function can_see_event(e events) returns boolean language sql stable security definer set search_path = public as $$
+-- ---------- Visibility ----------
+create function public.can_see_event(e public.events) returns boolean
+language sql stable security definer set search_path = public as $$
   select
-    e.host_user_id = auth.uid()
-    or (e.visibility = 'public' and not exists (select 1 from blocks b where b.blocker_id = e.host_user_id and b.blocked_id = auth.uid()))
-    or (e.visibility = 'connections' and exists (select 1 from follows f where f.follower_id = auth.uid() and f.followee_id = e.host_user_id and f.status = 'accepted'))
-    or (e.visibility = 'group' and exists (select 1 from group_members g where g.group_id = e.group_id and g.user_id = auth.uid()))
-    or (e.visibility = 'org_members' and exists (select 1 from org_members m where m.org_id = e.org_id and m.user_id = auth.uid() and m.verified_member));
+    e.host_id = auth.uid()
+    or exists (select 1 from rsvps r where r.event_id = e.id and r.user_id = auth.uid())
+    or (
+      not exists (select 1 from blocks b where b.blocker_id = e.host_id and b.blocked_id = auth.uid())
+      and (
+        e.visibility = 'public'
+        or (e.visibility = 'connections' and exists (select 1 from follows f where f.follower_id = auth.uid() and f.followee_id = e.host_id))
+        or (e.visibility = 'group' and auth.uid() = any (e.group_ids))
+      )
+    );
 $$;
 
-create policy "visible events" on events for select using (can_see_event(events));
-create policy "create own events" on events for insert with check (auth.uid() = host_user_id and source = 'user');
-create policy "edit own events" on events for update using (auth.uid() = host_user_id);
+-- ---------- Row-level security ----------
+alter table public.profiles enable row level security;
+alter table public.follows enable row level security;
+alter table public.blocks enable row level security;
+alter table public.events enable row level security;
+alter table public.rsvps enable row level security;
+alter table public.posts enable row level security;
+alter table public.xp_events enable row level security;
+alter table public.reports enable row level security;
 
-create policy "see rsvps of visible events" on rsvps for select using (exists (select 1 from events e where e.id = event_id and can_see_event(e)));
--- Joining and leaving go through the join_event / leave_event functions below, so capacity is enforced.
+create policy "signed-in users read profiles" on public.profiles for select to authenticated using (true);
+create policy "create own profile" on public.profiles for insert to authenticated
+  with check (id = auth.uid() and verified = false and is_org = false);
+create policy "edit own profile" on public.profiles for update to authenticated
+  using (id = auth.uid()) with check (id = auth.uid());
+-- verified and is_org can only be changed by an admin (see the trigger below)
 
-create policy "read posts" on posts for select using (expires_at is null or expires_at > now());
-create policy "write own posts" on posts for insert with check (auth.uid() = author_id);
-create policy "delete own posts" on posts for delete using (auth.uid() = author_id);
+create policy "read follows" on public.follows for select to authenticated using (true);
+create policy "follow as yourself" on public.follows for insert to authenticated with check (follower_id = auth.uid());
+create policy "unfollow as yourself" on public.follows for delete to authenticated using (follower_id = auth.uid());
 
--- ---------- One-tap join / cancel with automatic waitlist promotion ----------
-create function join_event(p_event uuid) returns text language plpgsql security definer set search_path = public as $$
+create policy "own blocks" on public.blocks for all to authenticated using (blocker_id = auth.uid()) with check (blocker_id = auth.uid());
+
+create policy "visible events" on public.events for select to authenticated using (public.can_see_event(events));
+create policy "edit own events" on public.events for update to authenticated using (host_id = auth.uid()) with check (host_id = auth.uid() and source = 'user');
+create policy "delete own events" on public.events for delete to authenticated using (host_id = auth.uid());
+-- events are created with create_event() so the host joins and earns XP in one step
+
+create policy "rsvps of visible events" on public.rsvps for select to authenticated
+  using (exists (select 1 from public.events e where e.id = event_id and public.can_see_event(e)));
+
+create policy "read posts" on public.posts for select to authenticated using (true);
+create policy "write own posts" on public.posts for insert to authenticated with check (author_id = auth.uid());
+create policy "delete own posts" on public.posts for delete to authenticated using (author_id = auth.uid());
+
+create policy "read xp" on public.xp_events for select to authenticated using (true);
+
+create policy "file a report" on public.reports for insert to authenticated with check (reporter_id = auth.uid());
+
+-- Users cannot make themselves verified or an organisation.
+create function public.protect_profile_flags() returns trigger language plpgsql as $$
+begin
+  if auth.uid() is not null and (new.verified is distinct from old.verified or new.is_org is distinct from old.is_org) then
+    raise exception 'verified and is_org can only be changed by an admin';
+  end if;
+  return new;
+end $$;
+create trigger profiles_protect_flags before update on public.profiles
+  for each row execute function public.protect_profile_flags();
+
+-- +20 XP for completing your profile
+create function public.on_profile_created() returns trigger language plpgsql security definer set search_path = public as $$
+begin
+  insert into xp_events (user_id, amount, reason) values (new.id, 20, 'profile');
+  return new;
+end $$;
+create trigger profiles_xp after insert on public.profiles
+  for each row execute function public.on_profile_created();
+
+-- ---------- Actions ----------
+create function public.create_event(
+  p_title text, p_interest_id text, p_venue text, p_starts_at timestamptz, p_capacity int,
+  p_language text, p_visibility text, p_group_ids uuid[] default null, p_description text default null
+) returns uuid language plpgsql security definer set search_path = public as $$
 declare
-  cap int;
+  me profiles;
+  new_id uuid;
+begin
+  select * into me from profiles where id = auth.uid();
+  if me.id is null then raise exception 'create your profile first'; end if;
+  if p_starts_at < now() then raise exception 'event must be in the future'; end if;
+  insert into events (title, interest_id, host_id, venue, city, starts_at, capacity, min_attendees, language, visibility, group_ids, description)
+  values (p_title, p_interest_id, me.id, p_venue, me.city, p_starts_at, p_capacity, least(p_capacity, 2), p_language, p_visibility,
+          case when p_visibility = 'group' then p_group_ids end, p_description)
+  returning id into new_id;
+  insert into rsvps (event_id, user_id, status) values (new_id, me.id, 'going');
+  insert into xp_events (user_id, amount, reason, ref_id) values (me.id, 20, 'create', new_id);
+  return new_id;
+end $$;
+
+-- One-tap join: going if there's room, otherwise waitlist. Returns the status.
+create function public.join_event(p_event uuid) returns text
+language plpgsql security definer set search_path = public as $$
+declare
+  e events;
   going int;
   st text;
 begin
-  select capacity into cap from events where id = p_event and status = 'scheduled' for update;
-  if cap is null then raise exception 'event not found'; end if;
+  select * into e from events where id = p_event and status = 'scheduled' for update;
+  if e.id is null or not can_see_event(e) then raise exception 'event not found'; end if;
+  if e.starts_at + make_interval(mins => e.duration_min) < now() then raise exception 'event is over'; end if;
   select status into st from rsvps where event_id = p_event and user_id = auth.uid();
   if st is not null then return st; end if;
   select count(*) into going from rsvps where event_id = p_event and status = 'going';
-  st := case when going < cap then 'going' else 'waitlist' end;
+  st := case when going < e.capacity then 'going' else 'waitlist' end;
   insert into rsvps (event_id, user_id, status) values (p_event, auth.uid(), st);
+  if st = 'going' and not exists (select 1 from xp_events where user_id = auth.uid() and reason = 'join' and ref_id = p_event) then
+    insert into xp_events (user_id, amount, reason, ref_id) values (auth.uid(), 5, 'join', p_event);
+  end if;
   return st;
 end $$;
 
-create function leave_event(p_event uuid) returns uuid language plpgsql security definer set search_path = public as $$
+-- One-tap cancel: frees the spot and promotes the first person on the waitlist. Returns who was promoted.
+create function public.leave_event(p_event uuid) returns uuid
+language plpgsql security definer set search_path = public as $$
 declare
   was text;
   promoted uuid;
 begin
   perform 1 from events where id = p_event for update;
-  delete from rsvps where event_id = p_event and user_id = auth.uid() returning status into was;
+  delete from rsvps where event_id = p_event and user_id = auth.uid() and not checked_in returning status into was;
   if was = 'going' then
     select user_id into promoted from rsvps
       where event_id = p_event and status = 'waitlist' order by joined_at limit 1;
@@ -309,5 +239,33 @@ begin
       update rsvps set status = 'going' where event_id = p_event and user_id = promoted;
     end if;
   end if;
-  return promoted; -- the app sends this person a "you're in!" push
+  return promoted;
 end $$;
+
+-- Check in at the event (from 1 hour before start until 3 hours after it ends): +50 XP, +30 the first time for an activity.
+create function public.check_in(p_event uuid) returns int
+language plpgsql security definer set search_path = public as $$
+declare
+  e events;
+  gained int := 50;
+begin
+  select * into e from events where id = p_event;
+  if not exists (select 1 from rsvps where event_id = p_event and user_id = auth.uid() and status = 'going' and not checked_in) then
+    raise exception 'you are not going to this event';
+  end if;
+  if now() < e.starts_at - interval '1 hour' or now() > e.starts_at + make_interval(mins => e.duration_min) + interval '3 hours' then
+    raise exception 'check-in opens 1 hour before the event';
+  end if;
+  if not exists (
+    select 1 from rsvps r join events x on x.id = r.event_id
+    where r.user_id = auth.uid() and r.checked_in and x.interest_id = e.interest_id
+  ) then
+    gained := gained + 30;
+  end if;
+  update rsvps set checked_in = true where event_id = p_event and user_id = auth.uid();
+  insert into xp_events (user_id, amount, reason, ref_id) values (auth.uid(), gained, 'attend', p_event);
+  return gained;
+end $$;
+
+revoke execute on function public.create_event, public.join_event, public.leave_event, public.check_in from public, anon;
+grant execute on function public.create_event, public.join_event, public.leave_event, public.check_in to authenticated;
