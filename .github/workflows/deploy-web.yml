@@ -24,11 +24,11 @@ jobs:
       - run: npm ci
       - run: npm run typecheck
       - run: npm test
-      - name: Build
+      - name: Build (the URL and publishable key are public by design: they ship inside the app)
         run: ./scripts/build-pages.sh
         env:
-          EXPO_PUBLIC_SUPABASE_URL: ${{ vars.SUPABASE_URL }}
-          EXPO_PUBLIC_SUPABASE_ANON_KEY: ${{ vars.SUPABASE_ANON_KEY }}
+          EXPO_PUBLIC_SUPABASE_URL: ${{ vars.SUPABASE_URL || 'https://wbtsnmplfxogtnsehneo.supabase.co' }}
+          EXPO_PUBLIC_SUPABASE_ANON_KEY: ${{ vars.SUPABASE_ANON_KEY || 'sb_publishable_itjnNYrzD7126ev6bwNctg_eRJSXAbW' }}
       - name: Publish to the gh-pages branch
         run: |
           cd dist
