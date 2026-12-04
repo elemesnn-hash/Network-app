@@ -3,15 +3,14 @@ import { Platform, ScrollView, Share, StyleSheet, Text, View } from 'react-nativ
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { EventCard } from '@/components/EventCard';
-import { Avatar, Bouncy, Button, C, Card, H1, H2, Muted, ProgressBar, R } from '@/components/ui';
+import { Avatar, Bouncy, Button, C, Card, H1, H2, Muted, R } from '@/components/ui';
 import { interestById } from '@/lib/data';
-import { levelName } from '@/lib/game';
 import type { TKey } from '@/lib/i18n';
 import { useStore } from '@/lib/store';
 import { siteUrl } from '@/lib/supabase';
 
 export default function Home() {
-  const { t, me, visibleEvents, posts, userById, progress, streak, weekCounts, xpTotal, live } = useStore();
+  const { t, me, visibleEvents, posts, userById, live } = useStore();
   const insets = useSafeAreaInsets();
   if (!me) return null;
 
@@ -37,7 +36,6 @@ export default function Home() {
       await Share.share({ message });
     } catch {}
   };
-  const week = Object.entries(weekCounts).sort((a, b) => b[1] - a[1])[0];
 
   return (
     <ScrollView style={{ flex: 1, backgroundColor: C.bg }} contentContainerStyle={{ paddingTop: insets.top + 12, paddingBottom: 40 }}>
@@ -46,8 +44,8 @@ export default function Home() {
           <H1>{t('home.hello', { name: me.name })}</H1>
           <Muted>📍 {me.city}</Muted>
         </View>
-        <Bouncy onPress={() => router.push('/profile')} style={styles.xpPill}>
-          <Text style={styles.xpText}>⚡ {xpTotal} XP</Text>
+        <Bouncy onPress={() => router.push('/profile')}>
+          <Avatar emoji={me.emoji} color={me.color} size={44} ring={C.primary} />
         </Bouncy>
       </View>
 
@@ -70,21 +68,6 @@ export default function Home() {
         })}
       </ScrollView>
 
-      {/* Streak and level */}
-      <Card style={{ marginHorizontal: 20, marginBottom: 8, backgroundColor: C.ink }}>
-        <Text style={styles.streakBig}>{streak > 0 ? t('home.streak', { n: streak }) : t('home.noStreak')}</Text>
-        {week && (
-          <Text style={styles.streakSmall}>
-            {interestById(week[0]).emoji} {t('home.thisWeek', { n: week[1], activity: t(`interest.${week[0]}` as TKey) })}
-          </Text>
-        )}
-        <View style={{ marginTop: 12 }}>
-          <ProgressBar ratio={progress.ratio} color={C.sun} />
-          <Text style={[styles.streakSmall, { marginTop: 6 }]}>
-            {t('profile.level', { n: progress.level, name: t(`level.${levelName(progress.level)}` as TKey) })} · {t('profile.xp', { current: progress.current, needed: progress.needed })}
-          </Text>
-        </View>
-      </Card>
 
       {auto.length > 0 && (
         <>
@@ -159,14 +142,10 @@ export default function Home() {
 
 const styles = StyleSheet.create({
   header: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 20 },
-  xpPill: { backgroundColor: C.sun, borderRadius: R.pill, paddingHorizontal: 14, paddingVertical: 8 },
-  xpText: { fontWeight: '800', color: C.ink },
   story: { alignItems: 'center', marginRight: 14, width: 72 },
   storyRing: { width: 70, height: 70, borderRadius: 35, borderWidth: 3, padding: 3 },
   storyInner: { flex: 1, borderRadius: 30, alignItems: 'center', justifyContent: 'center' },
   storyLabel: { fontSize: 12, fontWeight: '700', color: C.ink, marginTop: 6 },
-  streakBig: { color: '#fff', fontSize: 20, fontWeight: '800' },
-  streakSmall: { color: '#D9D4F0', fontSize: 13, marginTop: 4 },
   section: { paddingHorizontal: 20, marginTop: 18, marginBottom: 12 },
   link: { marginTop: 8, fontWeight: '800', color: C.primary, fontSize: 15 },
   empty: { alignItems: 'center', padding: 24, borderRadius: R.lg, borderWidth: 2, borderStyle: 'dashed', borderColor: C.line },

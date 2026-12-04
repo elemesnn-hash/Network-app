@@ -11,8 +11,7 @@ Built with Expo (React Native) for iPhone, Android and web.
 - **Explore:** search events and people, filter by interest, date and language.
 - **Create:** any activity, place, day and time, capacity, language, and visibility (public, connections only, or selected people).
 - **One-tap join and leave**, with a waitlist and automatic promotion when a spot opens.
-- **Check in** at an event for XP, then "Met at" suggestions to follow the people you met.
-- **Gamification:** XP, levels, weekly streaks, badges, weekly leaderboard.
+- **Check in** at an event, then "Met at" suggestions to follow the people you met.
 - **Profiles:** stats, level, badges, interests, photos, follow button.
 
 **Two modes:**

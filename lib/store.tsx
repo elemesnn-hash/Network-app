@@ -321,22 +321,6 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     [xpTotal, attended, state.followers.length, state.following, state.rsvps, state.xpByUser, state.follows, state.events, badges, attendedBy],
   );
 
-  // Celebrate newly unlocked badges (not the ones someone already had when the app opened).
-  useEffect(() => {
-    if (!ready || !state.me) return;
-    if (state.seenBadges === null) {
-      setState((s) => ({ ...s, seenBadges: badges }));
-      return;
-    }
-    const fresh = badges.filter((b) => !state.seenBadges.includes(b));
-    if (fresh.length === 0) return;
-    fresh.forEach((id) => {
-      const b = ALL_BADGES.find((x) => x.id === id)!;
-      toast(b.emoji, t('badge.unlocked', { name: t(b.name as TKey) }));
-    });
-    setState((s) => ({ ...s, seenBadges: [...(s.seenBadges ?? []), ...fresh] }));
-  }, [badges, ready, state.me, state.seenBadges, t, toast]);
-
   const canCheckIn = (e: EventItem) => {
     if (!isLive) return true;
     const start = new Date(e.startsAt).getTime();
@@ -396,7 +380,6 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         try {
           await createProfile(uid, p);
           await refresh();
-          toast('🎉', t('xp.toast', { xp: XP.completeProfile }));
         } catch (e) {
           fail(e);
         }
@@ -427,7 +410,6 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       s = addXp(s, XP.completeProfile, 'profile');
       s = runPlanner(s);
       setState(s);
-      toast('🎉', t('xp.toast', { xp: XP.completeProfile }));
     },
 
     join: (eventId) => {
@@ -435,10 +417,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       if (!e) return;
       const res = joinEvent(state.rsvps, eventId, ME_ID, e.capacity);
       let s = { ...state, rsvps: res.rsvps };
-      if (res.status === 'going') {
-        s = addXp(s, XP.join, 'join');
-        toast(interestById(e.interestId).emoji, t('xp.toast', { xp: XP.join }));
-      }
+      if (res.status === 'going') s = addXp(s, XP.join, 'join');
       setState(s);
       if (isLive) rpcJoin(eventId).then(refresh, fail);
     },
@@ -471,7 +450,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       };
       s = addXp(s, gained, 'attend');
       setState(s);
-      toast('🔥', t('xp.toast', { xp: gained }));
+      toast('📍', t('event.checkedIn'));
       if (isLive) rpcCheckIn(eventId).then(refresh, fail);
     },
 
@@ -481,7 +460,6 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         try {
           const id = await rpcCreateEvent(uid, input);
           await refresh();
-          toast('🚀', t('xp.toast', { xp: XP.create }));
           return id;
         } catch (e) {
           fail(e);
@@ -505,7 +483,6 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       };
       s = addXp(s, XP.create, 'create');
       setState(s);
-      toast('🚀', t('xp.toast', { xp: XP.create }));
       return id;
     },
 

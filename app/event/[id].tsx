@@ -4,13 +4,13 @@ import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { JoinButton } from '@/components/EventCard';
 import { Avatar, Bouncy, Button, C, Card, H1, H2, Muted, R } from '@/components/ui';
 import { interestById, languageLabel } from '@/lib/data';
-import { rosterFor, XP } from '@/lib/game';
+import { rosterFor } from '@/lib/game';
 import { formatWhen, type TKey } from '@/lib/i18n';
 import { ME_ID, useStore } from '@/lib/store';
 
 export default function EventDetail() {
   const { id } = useLocalSearchParams<{ id: string }>();
-  const { t, lang, events, rsvps, userById, myRsvp, checkIn, following, toggleFollow, attended, canCheckIn } = useStore();
+  const { t, lang, events, rsvps, userById, myRsvp, checkIn, following, toggleFollow, canCheckIn } = useStore();
   const event = events.find((e) => e.id === id);
   if (!event) return <Muted style={{ padding: 20 }}>🤷</Muted>;
 
@@ -18,7 +18,6 @@ export default function EventDetail() {
   const host = userById(event.hostId);
   const { going, waitlist } = rosterFor(event.id, rsvps);
   const mine = myRsvp(event.id);
-  const firstTime = !attended.some((a) => a.interestId === event.interestId);
   const metPeople = going.map((r) => userById(r.userId)).filter((u) => u && u.id !== ME_ID && !u.isOrg && !following.includes(u.id));
 
   return (
@@ -69,7 +68,7 @@ export default function EventDetail() {
           ) : !canCheckIn(event) ? (
             <Muted style={{ textAlign: 'center', marginTop: 12 }}>⏰ {t('event.checkInSoon')}</Muted>
           ) : (
-            <Button title={t('event.checkIn', { xp: XP.attend + (firstTime ? XP.firstTimeActivity : 0) })} kind="hot" onPress={() => checkIn(event.id)} style={{ marginTop: 10 }} testID="check-in" />
+            <Button title={t('event.checkIn')} kind="hot" onPress={() => checkIn(event.id)} style={{ marginTop: 10 }} testID="check-in" />
           ))}
 
         {mine?.checkedIn && metPeople.length > 0 && (
